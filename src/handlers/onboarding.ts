@@ -1,11 +1,15 @@
 import { InlineKeyboard, type Api } from 'grammy';
-import { config } from '../config.js';
 import type { Household } from '../db/schema.js';
-import { currencySymbol, currencyTimezone, QUICK_CURRENCIES } from '../domain/currency.js';
+import {
+  currencyClock,
+  currencySymbol,
+  currencyTimezone,
+  SUPPORTED_CURRENCIES,
+} from '../domain/currency.js';
 import { esc } from '../domain/formatting.js';
 import { setHouseholdCurrency } from '../services/households.js';
 import { listActiveMembers, listAllMembers, registerIfNew } from '../services/members.js';
-import { householdTz, updatePinnedBalance } from '../services/render.js';
+import { updatePinnedBalance } from '../services/render.js';
 import { displayName } from './context.js';
 
 export const EXAMPLES =
@@ -18,11 +22,8 @@ export function currencyLabel(code: string): string {
 
 export function currencyKeyboard(): InlineKeyboard {
   const kb = new InlineKeyboard();
-  QUICK_CURRENCIES.forEach((code, i) => {
-    kb.text(currencyLabel(code), `cur:${code}`);
-    if (i % 4 === 3) kb.row();
-  });
-  return kb.row().text('Другая…', 'cur:other');
+  for (const code of SUPPORTED_CURRENCIES) kb.text(currencyLabel(code), `cur:${code}`);
+  return kb;
 }
 
 const GROUP_WELCOME = `Привет! Я Lari — считаю общие траты и делю их поровну между участниками группы.
@@ -61,13 +62,13 @@ export async function completeOnboarding(
   household: Household,
   currency: string,
 ): Promise<void> {
-  const timezone = household.timezone ?? currencyTimezone(currency) ?? config().TZ;
+  const timezone = currencyTimezone(currency);
   await setHouseholdCurrency(household.id, currency, timezone);
   Object.assign(household, { currency, timezone });
   const write = household.kind === 'personal' ? 'Пиши' : 'Пишите';
   await api.sendMessage(
     household.tgChatId,
-    `Готово ✅ Считаем в ${currencyLabel(currency)}. ${write} траты — например ${EXAMPLES}.\n\nДаты считаю по поясу ${esc(householdTz(household))} (сменить — /timezone). Все команды — /help.`,
+    `Готово ✅ Считаем в ${currencyLabel(currency)}. ${write} траты — например ${EXAMPLES}.\n\nДаты считаю ${currencyClock(currency)}. Все команды — /help.`,
     { parse_mode: 'HTML' },
   );
   if (household.kind === 'group') {

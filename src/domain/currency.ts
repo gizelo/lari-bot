@@ -1,65 +1,46 @@
 import { formatMinor } from './money.js';
 
-type CurrencyInfo = { symbol: string; timezone?: string };
+type CurrencyInfo = { symbol: string; timezone: string; clock: string };
 
-const KNOWN: Record<string, CurrencyInfo> = {
-  GEL: { symbol: '₾', timezone: 'Asia/Tbilisi' },
-  USD: { symbol: '$' },
-  EUR: { symbol: '€' },
-  RUB: { symbol: '₽', timezone: 'Europe/Moscow' },
-  KZT: { symbol: '₸', timezone: 'Asia/Almaty' },
-  UAH: { symbol: '₴', timezone: 'Europe/Kyiv' },
-  BYN: { symbol: 'Br', timezone: 'Europe/Minsk' },
-  AMD: { symbol: '֏', timezone: 'Asia/Yerevan' },
-  TRY: { symbol: '₺', timezone: 'Europe/Istanbul' },
-  GBP: { symbol: '£', timezone: 'Europe/London' },
-  RSD: { symbol: 'дин', timezone: 'Europe/Belgrade' },
-  THB: { symbol: '฿', timezone: 'Asia/Bangkok' },
+const SUPPORTED: Record<string, CurrencyInfo> = {
+  GEL: { symbol: '₾', timezone: 'Asia/Tbilisi', clock: 'тбилисскому' },
+  EUR: { symbol: '€', timezone: 'Europe/Berlin', clock: 'берлинскому' },
 };
 
-/** Currencies offered as buttons during onboarding and in /currency. */
-export const QUICK_CURRENCIES = ['GEL', 'USD', 'EUR', 'RUB', 'KZT', 'UAH', 'AMD', 'TRY'];
+export const SUPPORTED_CURRENCIES = Object.keys(SUPPORTED);
 
 const ALIASES: Record<string, string> = {
   '₾': 'GEL',
   лари: 'GEL',
-  $: 'USD',
-  доллар: 'USD',
-  доллары: 'USD',
   '€': 'EUR',
   евро: 'EUR',
-  '₽': 'RUB',
-  рубль: 'RUB',
-  рубли: 'RUB',
-  '₸': 'KZT',
-  тенге: 'KZT',
-  '₴': 'UAH',
-  гривна: 'UAH',
-  гривны: 'UAH',
-  '֏': 'AMD',
-  драм: 'AMD',
-  '₺': 'TRY',
-  лира: 'TRY',
-  '£': 'GBP',
-  фунт: 'GBP',
-  '฿': 'THB',
-  бат: 'THB',
 };
 
-/** Accepts an ISO 4217 code, a symbol, or a Russian name; returns the code or null. */
+/** Accepts a supported ISO 4217 code, its symbol, or its Russian name. */
 export function parseCurrency(input: string): string | null {
-  const raw = input.trim();
-  const alias = ALIASES[raw.toLowerCase()];
-  if (alias) return alias;
-  return /^[a-z]{3}$/i.test(raw) ? raw.toUpperCase() : null;
+  const raw = input.trim().toLowerCase();
+  const code = ALIASES[raw] ?? raw.toUpperCase();
+  return code in SUPPORTED ? code : null;
 }
 
 export function currencySymbol(code: string): string {
-  return KNOWN[code]?.symbol ?? code;
+  return SUPPORTED[code]?.symbol ?? code;
 }
 
-export function currencyTimezone(code: string): string | undefined {
-  return KNOWN[code]?.timezone;
+function supported(code: string): CurrencyInfo {
+  const info = SUPPORTED[code];
+  if (!info) throw new Error(`Unsupported currency: ${code}`);
+  return info;
+}
+
+/** The chat timezone follows its currency. */
+export function currencyTimezone(code: string): string {
+  return supported(code).timezone;
+}
+
+/** «по тбилисскому времени» */
+export function currencyClock(code: string): string {
+  return `по ${supported(code).clock} времени`;
 }
 
 export function money(minor: number, currency: string): string {
@@ -86,33 +67,4 @@ export function totalsWeight(totals: Totals, mainCurrency?: string | null): numb
   return mainCurrency && totals.has(mainCurrency)
     ? totals.get(mainCurrency)!
     : Math.max(0, ...totals.values());
-}
-
-export function isValidTimezone(tz: string): boolean {
-  try {
-    new Intl.DateTimeFormat('en', { timeZone: tz });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** Accepts an IANA name (Europe/Moscow) or a UTC offset (+3, UTC+4, -5). */
-export function parseTimezone(input: string): string | null {
-  const raw = input.trim();
-  const offset = /^(?:utc|gmt)?\s*([+-])(\d{1,2})$/i.exec(raw);
-  if (offset) {
-    const hours = Number(offset[2]);
-    if (hours > 14) return null;
-    if (hours === 0) return 'Etc/UTC';
-    // IANA Etc zones use inverted signs: UTC+3 is Etc/GMT-3.
-    return `Etc/GMT${offset[1] === '+' ? '-' : '+'}${hours}`;
-  }
-  if (/^(?:utc|gmt)$/i.test(raw)) return 'Etc/UTC';
-  if (!raw.includes('/')) return null;
-  const match = Intl.supportedValuesOf('timeZone').find(
-    (tz) => tz.toLowerCase() === raw.toLowerCase(),
-  );
-  if (match) return match;
-  return isValidTimezone(raw) ? raw : null;
 }

@@ -12,12 +12,12 @@ Add the bot to a group, or write to it privately, and answer one question: the c
 - `вчера 20 такси`, `24.07 68 продукты` — expenses with a date
 - `67` — an uncategorized expense; the bot asks for a category with buttons
 - Messages without a number are ignored; editing your message updates the expense
-- `/stats [период]`, `/month [07]`, `/last`, `/export [период]`, `/categories`, `/currency`, `/timezone`, `/help`
+- `/stats [период]`, `/month [07]`, `/last`, `/export [период]`, `/categories`, `/currency`, `/help`
 - Groups only: `/balance`, `/settle [20]`, `/members`
 
 A period is a month (`07`, `июль`, `2026-07`), a year (`2026`), a day or a range (`01.07 31.07`), or `неделя`. Without one, `/stats` and `/export` cover all time. `/export` sends every record of the chat (expenses and settlements, with each member's share) plus a monthly summary as CSV.
 
-Nineteen default categories with many synonyms are created for every chat and can be managed with `/categories`. Each record keeps the currency it was entered in; `/currency` changes it for new records, and balances and statistics never mix currencies. A group can change its currency only when everyone is settled up. The timezone that decides what “today” means is guessed from the currency and can be changed with `/timezone`.
+Nineteen default categories with many synonyms are created for every chat and can be managed with `/categories`. Two currencies are supported for now: lari and euro. Each record keeps the currency it was entered in; `/currency` changes it for new records, and balances and statistics never mix currencies. A group can change its currency only when everyone is settled up. The currency also sets the timezone that decides what “today” means: Tbilisi for lari, Berlin for euro.
 
 Telegram does not let bots list group members, so the bot registers admins when it joins, everyone who joins later, and everyone who writes anything. It shows how many people it has not seen yet and warns on expenses until everyone is in. `🚪 Я больше не участвую` stops new shares while preserving existing debt.
 

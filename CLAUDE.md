@@ -25,7 +25,7 @@ Stack: TypeScript ESM (NodeNext), grammY, Drizzle ORM + postgres-js, Neon Postgr
 - Money is integer minor units. Every expense stores its own `currency`. Never sum or net amounts across currencies; use `Totals` and `transfersByCurrency`.
 - All messages use HTML parse mode, so pass user text through `esc()`.
 - Rows are soft-deleted (`deleted_at`). `expense_shares` is a membership snapshot taken when the expense is recorded, so never recompute old shares.
-- Dates come from the household timezone (`householdTz`), not the server clock.
+- Dates come from the household timezone (`householdTz`), not the server clock. The timezone is set from the currency (`currencyTimezone`); only GEL and EUR are supported.
 - Personal ledgers (`kind = 'personal'`) have no balance, payer, or pinned message. Group-only commands go through `groupOnly`.
 
 ## Release

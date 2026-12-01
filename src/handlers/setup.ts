@@ -1,16 +1,14 @@
 import { Composer, type Context } from 'grammy';
 import type { Household } from '../db/schema.js';
-import { parseCurrency, parseTimezone } from '../domain/currency.js';
-import { esc } from '../domain/formatting.js';
-import { setHouseholdCurrency, setHouseholdTimezone } from '../services/households.js';
-import { balanceView, householdTz } from '../services/render.js';
+import { currencyClock, currencyTimezone, parseCurrency } from '../domain/currency.js';
+import { setHouseholdCurrency } from '../services/households.js';
+import { balanceView } from '../services/render.js';
 import { householdOf } from './context.js';
 import { completeOnboarding, currencyKeyboard, currencyLabel } from './onboarding.js';
 
 export const setupComposer = new Composer();
 
-const OTHER_CURRENCY_HINT =
-  'Напиши код валюты, например <code>/currency CHF</code> или <code>/currency PLN</code>.';
+const UNSUPPORTED = 'Пока считаю только в лари и евро. Выбери:';
 
 /** Returns a reason the currency cannot change now, or null. */
 async function currencyChangeBlocker(household: Household): Promise<string | null> {
@@ -35,66 +33,36 @@ async function applyCurrency(ctx: Context, household: Household, code: string): 
     await ctx.reply(blocker);
     return;
   }
-  await setHouseholdCurrency(household.id, code, householdTz(household));
+  await setHouseholdCurrency(household.id, code, currencyTimezone(code));
   await ctx.reply(
-    `Валюта: ${currencyLabel(code)} ✅ Новые записи — в ней, старые остаются в своей валюте.`,
+    `Валюта: ${currencyLabel(code)} ✅ Новые записи — в ней, старые остаются в своей валюте. Даты теперь ${currencyClock(code)}.`,
   );
 }
 
 setupComposer.command('currency', async (ctx) => {
   const household = await householdOf(ctx);
   const arg = ctx.match.trim();
-  if (!arg) {
-    const current = household.currency
+  const code = arg ? parseCurrency(arg) : null;
+  if (code) {
+    await applyCurrency(ctx, household, code);
+    return;
+  }
+  const prompt = arg
+    ? UNSUPPORTED
+    : household.currency
       ? `Сейчас считаем в ${currencyLabel(household.currency)}. Выбери новую валюту:`
       : 'В какой валюте считаем?';
-    await ctx.reply(current, { reply_markup: currencyKeyboard() });
-    return;
-  }
-  const code = parseCurrency(arg);
-  if (!code) {
-    await ctx.reply(`Не понял валюту. ${OTHER_CURRENCY_HINT}`, { parse_mode: 'HTML' });
-    return;
-  }
-  await applyCurrency(ctx, household, code);
+  await ctx.reply(prompt, { reply_markup: currencyKeyboard() });
 });
 
-setupComposer.callbackQuery('cur:other', async (ctx) => {
+// Keyboards sent before the currency list shrank may still offer other codes.
+setupComposer.callbackQuery(/^cur:(\w+)$/, async (ctx) => {
   await ctx.answerCallbackQuery();
-  await ctx.reply(OTHER_CURRENCY_HINT, { parse_mode: 'HTML' });
-});
-
-setupComposer.callbackQuery(/^cur:([A-Z]{3})$/, async (ctx) => {
-  await ctx.answerCallbackQuery();
-  const household = await householdOf(ctx);
-  const code = ctx.match[1]!;
   await ctx.editMessageReplyMarkup().catch(() => {});
-  await applyCurrency(ctx, household, code);
-});
-
-setupComposer.command('timezone', async (ctx) => {
-  const household = await householdOf(ctx);
-  const arg = ctx.match.trim();
-  if (!arg) {
-    const tz = householdTz(household);
-    const now = new Intl.DateTimeFormat('ru-RU', {
-      timeZone: tz,
-      day: '2-digit',
-      month: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-    }).format(new Date());
-    await ctx.reply(
-      `Часовой пояс: <b>${esc(tz)}</b>, у вас сейчас ${now}. От него зависит, что считается «сегодня».\n\nСменить: <code>/timezone Europe/Moscow</code> или <code>/timezone +3</code>.`,
-      { parse_mode: 'HTML' },
-    );
+  const code = parseCurrency(ctx.match[1]!);
+  if (!code) {
+    await ctx.reply(UNSUPPORTED, { reply_markup: currencyKeyboard() });
     return;
   }
-  const tz = parseTimezone(arg);
-  if (!tz) {
-    await ctx.reply('Не понял часовой пояс. Примеры: /timezone Europe/Berlin, /timezone +4');
-    return;
-  }
-  await setHouseholdTimezone(household.id, tz);
-  await ctx.reply(`Часовой пояс: ${tz} ✅`);
+  await applyCurrency(ctx, await householdOf(ctx), code);
 });

@@ -188,7 +188,7 @@ const REPORTS_HELP = `/stats — статистика: /stats 07, /stats июл�
 /last — последние 10 записей
 /export — выгрузка в CSV, тоже за период: /export 07
 /categories — категории
-/currency — валюта, /timezone — часовой пояс`;
+/currency — валюта: лари или евро`;
 
 const GROUP_HELP = `Я считаю общие траты группы и делю их поровну между участниками.
 

@@ -51,10 +51,6 @@ export async function setHouseholdCurrency(
   await db().update(households).set({ currency, timezone }).where(eq(households.id, householdId));
 }
 
-export async function setHouseholdTimezone(householdId: string, timezone: string): Promise<void> {
-  await db().update(households).set({ timezone }).where(eq(households.id, householdId));
-}
-
 export async function setPinnedMessage(householdId: string, messageId: number): Promise<void> {
   await db()
     .update(households)

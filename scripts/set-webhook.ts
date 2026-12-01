@@ -36,7 +36,6 @@ const reports = [
   { command: 'export', description: 'Выгрузка в CSV' },
   { command: 'categories', description: 'Категории' },
   { command: 'currency', description: 'Валюта' },
-  { command: 'timezone', description: 'Часовой пояс' },
   { command: 'help', description: 'Как вносить траты' },
 ];
 await api.setMyCommands(reports, { scope: { type: 'all_private_chats' } });
