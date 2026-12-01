@@ -1,14 +1,20 @@
 import { Composer, InlineKeyboard, type Api, type Context } from 'grammy';
-import { config } from '../config.js';
+import type { Household } from '../db/schema.js';
 import { todayIn } from '../domain/dates.js';
 import { renderConfirmRequest } from '../domain/formatting.js';
 import { parseExpense, type ParsedExpense } from '../domain/parser.js';
 import { splitEqually } from '../domain/split.js';
 import { listActiveCategories } from '../services/categories.js';
 import { createExpense, getExpenseRow, setReplyMessageId } from '../services/expenses.js';
-import { getOrCreateHousehold } from '../services/households.js';
-import { ensureMember, listActiveMembers, touchDisplayName } from '../services/members.js';
-import { renderExpenseMessage, toExpenseView, updatePinnedBalance } from '../services/render.js';
+import { ensureMember, listActiveMembers } from '../services/members.js';
+import {
+  householdTz,
+  renderExpenseMessage,
+  toExpenseView,
+  updatePinnedBalance,
+} from '../services/render.js';
+import { displayName, householdOf } from './context.js';
+import { currencyKeyboard, unseenMembersCount } from './onboarding.js';
 
 type SendMessageOptions = Parameters<Api['sendMessage']>[2];
 
@@ -34,19 +40,26 @@ export async function sendMessageWithReplyFallback(
   }
 }
 
-export function displayName(from: { first_name: string; username?: string }): string {
-  return from.first_name || from.username || 'Без имени';
-}
-
-export async function parseGroupMessage(
-  householdId: string,
+export async function parseChatMessage(
+  household: Household,
   text: string,
 ): Promise<ParsedExpense | null> {
-  const categories = await listActiveCategories(householdId);
+  const categories = await listActiveCategories(household.id);
   return parseExpense(
     text,
     categories.map((c) => ({ id: c.id, name: c.name, aliases: c.aliases })),
-    todayIn(config().TZ),
+    todayIn(householdTz(household)),
+  );
+}
+
+/** A personal ledger has one member who carries the whole amount. */
+async function sharesFor(household: Household, payerId: string, amountMinor: number) {
+  if (household.kind === 'personal') return [{ memberId: payerId, shareMinor: amountMinor }];
+  const active = await listActiveMembers(household.id);
+  return splitEqually(
+    amountMinor,
+    active.map((m) => m.id),
+    payerId,
   );
 }
 
@@ -60,17 +73,23 @@ export async function handleNewExpense(
   const from = ctx.from;
   if (!chat || !from || from.is_bot) return;
 
-  const household = await getOrCreateHousehold(chat.id, chat.title ?? 'Группа');
-  const parsed = await parseGroupMessage(household.id, text);
+  const household = await householdOf(ctx);
+  const parsed = await parseChatMessage(household, text);
   if (!parsed) return; // Ignore messages that are not expenses.
 
+  if (!household.currency) {
+    await sendMessageWithReplyFallback(
+      ctx.api,
+      chat.id,
+      'Сначала выберите валюту — потом просто повторите трату.',
+      messageId,
+      { reply_markup: currencyKeyboard() },
+    );
+    return;
+  }
+
   const payer = await ensureMember(household.id, from.id, displayName(from));
-  const active = await listActiveMembers(household.id);
-  const shares = splitEqually(
-    parsed.amountMinor,
-    active.map((m) => m.id),
-    payer.id,
-  );
+  const shares = await sharesFor(household, payer.id, parsed.amountMinor);
 
   const result = await createExpense({
     householdId: household.id,
@@ -78,6 +97,7 @@ export async function handleNewExpense(
     categoryId: parsed.categoryId,
     payerId: payer.id,
     amountMinor: parsed.amountMinor,
+    currency: household.currency,
     comment: parsed.comment,
     spentOn: parsed.spentOn,
     tgMessageId: messageId,
@@ -92,12 +112,12 @@ export async function handleNewExpense(
     return;
   }
 
+  const row = (await getExpenseRow(household.id, created.id))!;
   if (created.deletedAt) {
-    const row = (await getExpenseRow(household.id, created.id))!;
     const reply = await sendMessageWithReplyFallback(
       ctx.api,
       chat.id,
-      renderConfirmRequest(toExpenseView(row), config().CURRENCY_SYMBOL),
+      renderConfirmRequest(toExpenseView(row)),
       messageId,
       {
         reply_markup: new InlineKeyboard()
@@ -109,12 +129,19 @@ export async function handleNewExpense(
     return;
   }
 
-  const row = (await getExpenseRow(household.id, created.id))!;
-  const { text: replyText, keyboard } = await renderExpenseMessage(row);
-  const reply = await sendMessageWithReplyFallback(ctx.api, chat.id, replyText, messageId, {
-    parse_mode: 'HTML',
-    reply_markup: keyboard,
-  });
+  const { text: replyText, keyboard } = await renderExpenseMessage(household, row);
+  const unseen = household.kind === 'group' ? await unseenMembersCount(ctx.api, household) : 0;
+  const warning =
+    unseen > 0
+      ? `\n\n⏳ Поделил на ${shares.length}, но в группе есть ещё ${unseen} чел., которых я не вижу. Пусть нажмут «Я участвую» в /members или просто напишут что-нибудь.`
+      : '';
+  const reply = await sendMessageWithReplyFallback(
+    ctx.api,
+    chat.id,
+    replyText + warning,
+    messageId,
+    { parse_mode: 'HTML', reply_markup: keyboard },
+  );
   await setReplyMessageId(household.id, created.id, reply.message_id);
   await updatePinnedBalance(ctx.api, household);
 }
@@ -124,10 +151,5 @@ export const expenseComposer = new Composer();
 expenseComposer.on('message:text', async (ctx) => {
   const text = ctx.message.text;
   if (text.startsWith('/')) return;
-  // Keep the member's display name current even when the message is not an expense.
-  const household = await getOrCreateHousehold(ctx.chat.id, ctx.chat.title ?? 'Группа');
-  if (ctx.from && !ctx.from.is_bot) {
-    await touchDisplayName(household.id, ctx.from.id, displayName(ctx.from));
-  }
   await handleNewExpense(ctx, ctx.message.message_id, text);
 });

@@ -28,3 +28,25 @@ await api.setWebhook(url, {
 });
 const info = await api.getWebhookInfo();
 console.log(`Webhook configured: ${info.url}`);
+
+const reports = [
+  { command: 'stats', description: 'Статистика за период' },
+  { command: 'month', description: 'Сводка за месяц' },
+  { command: 'last', description: 'Последние 10 записей' },
+  { command: 'export', description: 'Выгрузка в CSV' },
+  { command: 'categories', description: 'Категории' },
+  { command: 'currency', description: 'Валюта' },
+  { command: 'timezone', description: 'Часовой пояс' },
+  { command: 'help', description: 'Как вносить траты' },
+];
+await api.setMyCommands(reports, { scope: { type: 'all_private_chats' } });
+await api.setMyCommands(
+  [
+    { command: 'balance', description: 'Кто кому должен' },
+    { command: 'settle', description: 'Рассчитаться' },
+    { command: 'members', description: 'Кто в дележе' },
+    ...reports,
+  ],
+  { scope: { type: 'all_group_chats' } },
+);
+console.log('Bot command menus configured');

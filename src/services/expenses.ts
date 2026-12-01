@@ -10,6 +10,7 @@ export type NewExpense = {
   categoryId: string | null;
   payerId: string;
   amountMinor: number;
+  currency: string;
   comment: string | null;
   spentOn: string;
   tgMessageId?: number;
@@ -52,6 +53,7 @@ export async function createExpense(input: NewExpense): Promise<CreateExpenseRes
         categoryId: input.categoryId,
         payerId: input.payerId,
         amountMinor: input.amountMinor,
+        currency: input.currency,
         comment: input.comment,
         spentOn: input.spentOn,
         tgMessageId: input.tgMessageId ?? null,
@@ -93,14 +95,6 @@ export async function setReplyMessageId(
     .update(expenses)
     .set({ tgReplyMessageId })
     .where(and(eq(expenses.id, id), eq(expenses.householdId, householdId)));
-}
-
-export async function getExpense(householdId: string, id: string): Promise<Expense | undefined> {
-  const [row] = await db()
-    .select()
-    .from(expenses)
-    .where(and(eq(expenses.id, id), eq(expenses.householdId, householdId)));
-  return row;
 }
 
 export async function findByMessageId(
@@ -253,6 +247,15 @@ export async function listRecentExpenses(
 
 export async function listMonthExpenses(householdId: string, ym: string): Promise<ExpenseRow[]> {
   const { start, end } = monthDateRange(ym);
+  return listExpensesInRange(householdId, start, end);
+}
+
+/** Active records in a half-open date range; null bounds are open. */
+export async function listExpensesInRange(
+  householdId: string,
+  start: string | null,
+  end: string | null,
+): Promise<ExpenseRow[]> {
   const rows = await db()
     .select({ expense: expenses, ...expenseRowSelect })
     .from(expenses)
@@ -262,53 +265,67 @@ export async function listMonthExpenses(householdId: string, ym: string): Promis
       and(
         eq(expenses.householdId, householdId),
         isNull(expenses.deletedAt),
-        sql`${expenses.spentOn} >= ${start}`,
-        sql`${expenses.spentOn} < ${end}`,
+        start ? sql`${expenses.spentOn} >= ${start}` : undefined,
+        end ? sql`${expenses.spentOn} < ${end}` : undefined,
       ),
     )
-    .orderBy(expenses.spentOn);
-  return rows.map(toExpenseRow);
-}
-
-export async function listAllExpenses(householdId: string): Promise<ExpenseRow[]> {
-  const rows = await db()
-    .select({ expense: expenses, ...expenseRowSelect })
-    .from(expenses)
-    .leftJoin(categories, eq(expenses.categoryId, categories.id))
-    .innerJoin(members, eq(expenses.payerId, members.id))
-    .where(and(eq(expenses.householdId, householdId), isNull(expenses.deletedAt)))
     .orderBy(expenses.spentOn, expenses.createdAt);
   return rows.map(toExpenseRow);
 }
 
-export async function loadBalanceEntries(householdId: string): Promise<BalanceEntry[]> {
-  const rows = await db()
-    .select({ id: expenses.id, payerId: expenses.payerId, amountMinor: expenses.amountMinor })
-    .from(expenses)
-    .where(and(eq(expenses.householdId, householdId), isNull(expenses.deletedAt)));
-  if (rows.length === 0) return [];
+export type ExpenseWithShares = ExpenseRow & { shares: Share[] };
 
+export async function withShares(
+  householdId: string,
+  rows: ExpenseRow[],
+): Promise<ExpenseWithShares[]> {
+  const byExpense = await sharesByExpense(
+    householdId,
+    rows.map((r) => r.id),
+  );
+  return rows.map((r) => ({ ...r, shares: byExpense.get(r.id) ?? [] }));
+}
+
+async function sharesByExpense(
+  householdId: string,
+  expenseIds: string[],
+): Promise<Map<string, Share[]>> {
+  const byExpense = new Map<string, Share[]>();
+  if (expenseIds.length === 0) return byExpense;
   const shares = await db()
     .select()
     .from(expenseShares)
     .where(
-      and(
-        eq(expenseShares.householdId, householdId),
-        inArray(
-          expenseShares.expenseId,
-          rows.map((r) => r.id),
-        ),
-      ),
+      and(eq(expenseShares.householdId, householdId), inArray(expenseShares.expenseId, expenseIds)),
     );
-  const byExpense = new Map<string, { memberId: string; shareMinor: number }[]>();
   for (const s of shares) {
     const list = byExpense.get(s.expenseId) ?? [];
     list.push({ memberId: s.memberId, shareMinor: s.shareMinor });
     byExpense.set(s.expenseId, list);
   }
+  return byExpense;
+}
+
+export async function loadBalanceEntries(
+  householdId: string,
+): Promise<(BalanceEntry & { currency: string })[]> {
+  const rows = await db()
+    .select({
+      id: expenses.id,
+      payerId: expenses.payerId,
+      amountMinor: expenses.amountMinor,
+      currency: expenses.currency,
+    })
+    .from(expenses)
+    .where(and(eq(expenses.householdId, householdId), isNull(expenses.deletedAt)));
+  const byExpense = await sharesByExpense(
+    householdId,
+    rows.map((r) => r.id),
+  );
   return rows.map((r) => ({
     payerId: r.payerId,
     amountMinor: r.amountMinor,
+    currency: r.currency,
     deleted: false,
     shares: byExpense.get(r.id) ?? [],
   }));

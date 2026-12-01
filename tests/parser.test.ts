@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseExpense, type ParserCategory } from '../src/domain/parser.js';
+import { DEFAULT_CATEGORIES } from '../src/domain/default-categories.js';
 
 const cats: ParserCategory[] = [
   {
@@ -117,5 +118,28 @@ describe('parseExpense', () => {
       ambiguousCategory: true,
       comment: 'спо',
     });
+  });
+});
+
+describe('default categories', () => {
+  const defaults: ParserCategory[] = DEFAULT_CATEGORIES.map((c) => ({ ...c, id: c.name }));
+  const categoryOf = (text: string) => parseExpense(text, defaults, today)?.categoryId;
+
+  it('resolves every default alias to its own category', () => {
+    for (const c of DEFAULT_CATEGORIES) {
+      for (const alias of c.aliases) expect(categoryOf(`10 ${alias}`), alias).toBe(c.name);
+    }
+  });
+
+  it('understands inflected and extended forms', () => {
+    expect(categoryOf('10 аптеку')).toBe('Здоровье');
+    expect(categoryOf('10 продуктов')).toBe('Продукты');
+    expect(categoryOf('10 кофейня')).toBe('Кафе/рестораны');
+    expect(categoryOf('10 подарки маме')).toBe('Подарки');
+  });
+
+  it('matches three-letter aliases only exactly', () => {
+    expect(categoryOf('10 барбершоп')).toBe('Красота/уход');
+    expect(categoryOf('10 бар')).toBe('Кафе/рестораны');
   });
 });

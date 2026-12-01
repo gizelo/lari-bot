@@ -1,4 +1,4 @@
-// Serverless runs in UTC, but expense dates use Asia/Tbilisi to preserve local calendar days.
+// Serverless runs in UTC; expense dates use the chat timezone to keep local calendar days.
 export function todayIn(timeZone: string): string {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone,

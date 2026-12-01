@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { isValidDate, isValidIsoDate } from '../src/domain/dates.js';
 import { renderExpenseReply } from '../src/domain/formatting.js';
-import { isSettlementAmountAllowed, parseMonthArg } from '../src/handlers/commands.js';
+import { isSettlementAmountAllowed } from '../src/handlers/commands.js';
+import { parseMonthArg } from '../src/handlers/reports.js';
 import { monthDateRange, validateShares } from '../src/services/expenses.js';
 
 describe('safety boundaries', () => {
@@ -46,6 +47,7 @@ describe('safety boundaries', () => {
     const text = renderExpenseReply(
       {
         amountMinor: 100,
+        currency: 'GEL',
         kind: 'expense',
         comment: '<script>&',
         spentOn: '2026-08-12',
@@ -56,7 +58,6 @@ describe('safety boundaries', () => {
       },
       new Map([['payer', '<Robert>']]),
       [],
-      '₾',
       '2026-08-12',
     );
     expect(text).not.toContain('<script>');

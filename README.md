@@ -1,24 +1,27 @@
-# Lari — shared expense Telegram bot
+# Lari — expense tracking Telegram bot
 
-Record an expense with a single group message such as `67 кафе`. The bot replies with who owes whom and keeps a pinned message with the current balance. Expenses are split equally among participating members, and each group has an independent ledger.
+Record an expense with a single message such as `67 кафе`. In a group the bot splits it equally among members, replies with who owes whom, and keeps a pinned balance. In a private chat it keeps the user's personal ledger. Every chat has an independent ledger.
 
 **Stack:** TypeScript, grammY, Drizzle ORM, Neon Postgres, and Vercel Serverless webhooks.
 
-## Using the bot in a group
+## Using the bot
 
-- `67 кафе` — a 67 ₾ expense in the Cafe/Restaurants category
-- `кафе 67`, `67.5 продукты`, `113 продукты карфур` — alternative order and an optional comment
+Add the bot to a group, or write to it privately, and answer one question: the currency. After that:
+
+- `67 кафе`, `кафе 67`, `67.5 продукты`, `113 продукты карфур` — amount, category, optional comment
 - `вчера 20 такси`, `24.07 68 продукты` — expenses with a date
 - `67` — an uncategorized expense; the bot asks for a category with buttons
-- Messages without a number are ignored
-- Editing your original message updates the expense
-- `/balance`, `/month [07]`, `/last`, `/settle [20]`, `/members`, `/export`, and `/help`
+- Messages without a number are ignored; editing your message updates the expense
+- `/stats [период]`, `/month [07]`, `/last`, `/export [период]`, `/categories`, `/currency`, `/timezone`, `/help`
+- Groups only: `/balance`, `/settle [20]`, `/members`
 
-On the first day of every month, the bot posts a summary for the previous month at 10:00 Asia/Tbilisi via Vercel Cron.
+A period is a month (`07`, `июль`, `2026-07`), a year (`2026`), a day or a range (`01.07 31.07`), or `неделя`. Without one, `/stats` and `/export` cover all time. `/export` sends every record of the chat (expenses and settlements, with each member's share) plus a monthly summary as CSV.
 
-A person joins expense splitting through the `✅ Я участвую` button or automatically with their first expense. Leaving prevents new shares from being assigned while preserving existing debt.
+Nineteen default categories with many synonyms are created for every chat and can be managed with `/categories`. Each record keeps the currency it was entered in; `/currency` changes it for new records, and balances and statistics never mix currencies. A group can change its currency only when everyone is settled up. The timezone that decides what “today” means is guessed from the currency and can be changed with `/timezone`.
 
-Each group has its own categories, history, and balance. Six default categories are created automatically and can be managed with `/categories`. Groups cannot access one another's data; private chats only provide help.
+Telegram does not let bots list group members, so the bot registers admins when it joins, everyone who joins later, and everyone who writes anything. It shows how many people it has not seen yet and warns on expenses until everyone is in. `🚪 Я больше не участвую` stops new shares while preserving existing debt.
+
+On the first day of every month, the bot posts the previous month's summary to every ledger via Vercel Cron.
 
 ## Setup checklist
 
@@ -26,18 +29,7 @@ Each group has its own categories, history, and balance. Six default categories 
 
 1. Run `/newbot`, choose the name `Lari` and a username such as `lari_expenses_bot`, then save the token.
 2. In `/mybots` → bot → Bot Settings → Group Privacy, select **Turn off**. Otherwise the bot cannot see regular group messages. If it was already in the group, remove and add it again after changing this setting.
-3. Run `/setcommands`, select the bot, and paste:
-
-```text
-balance - Show who owes whom
-month - Show a monthly summary
-last - Show the latest 10 records
-settle - Record a settlement
-members - Show expense-sharing members
-join - Join expense sharing
-export - Export history as CSV
-help - Explain how to record expenses
-```
+3. Command menus are set by `pnpm setwebhook` (step 6).
 
 ### 2. Neon
 
@@ -56,9 +48,11 @@ pnpm db:migrate        # apply migrations
 pnpm dev               # run long polling without a tunnel
 ```
 
+`pnpm dev` refuses to start while a webhook is set, because long polling would drop it. With a single bot token, run `pnpm delwebhook` first and `pnpm setwebhook …` afterwards.
+
 ### 4. Telegram group
 
-Create a group and add the bot after disabling privacy mode. Each participant should press `✅ Я участвую`. Give the bot admin rights so it can pin the balance message, or pin that message manually.
+Create a group and add the bot after disabling privacy mode. The bot asks for the currency and registers members as they write. Give the bot admin rights so it can pin the balance message, or pin that message manually.
 
 ### 5. Vercel
 
@@ -86,11 +80,11 @@ pnpm db:generate   # generate a migration after changing src/db/schema.ts
 
 1. Create a logical snapshot with `pnpm db:backup`; `.backups/` is excluded from Git.
 2. Review and apply the migration with `pnpm db:migrate`.
-3. Deploy, then smoke-test adding, editing, and deleting an expense plus `/balance`, `/month`, and `/export`.
+3. Deploy, then smoke-test adding, editing, and deleting an expense plus `/balance`, `/stats`, and `/export`, in a group and in a private chat.
 4. Check the Telegram webhook and Neon compute status. If the release fails, roll back the Vercel deployment and forward-fix the database schema with another reviewed migration. Restore data from a snapshot only after a separate verification.
 
 The bot uses only a direct server-side Postgres connection. Tables in `public` retain RLS. Neon Auth and the Data API are not enabled; the server uses its private database credentials. Historical Supabase privilege revocations are applied only where the Supabase roles exist.
 
 `pnpm db:backup` writes a consistent snapshot to the ignored `.backups/` directory with owner-only file permissions. Run it before migrations and retain a copy outside the database provider.
 
-Money is stored in integer minor units (1 ₾ = 100 tetri). Every expense records a snapshot of participating members in `expense_shares`, so later membership changes do not recalculate history. Records use soft deletion through `deleted_at`, and message buttons remain valid indefinitely.
+Money is stored in integer minor units with the record's currency code. Every expense records a snapshot of participating members in `expense_shares`, so later membership changes do not recalculate history. Records use soft deletion through `deleted_at`, and message buttons remain valid indefinitely.

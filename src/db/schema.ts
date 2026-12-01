@@ -15,14 +15,21 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 
-export const households = pgTable('households', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  tgChatId: bigint('tg_chat_id', { mode: 'number' }).notNull().unique(),
-  title: text('title').notNull(),
-  currency: text('currency').notNull().default('GEL'),
-  pinnedMessageId: bigint('pinned_message_id', { mode: 'number' }),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-});
+export const households = pgTable(
+  'households',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tgChatId: bigint('tg_chat_id', { mode: 'number' }).notNull().unique(),
+    kind: text('kind', { enum: ['group', 'personal'] }).notNull(),
+    title: text('title').notNull(),
+    // Null until the chat answers the onboarding question.
+    currency: text('currency'),
+    timezone: text('timezone'),
+    pinnedMessageId: bigint('pinned_message_id', { mode: 'number' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check('households_kind_check', sql`${t.kind} in ('group', 'personal')`)],
+);
 
 export const members = pgTable(
   'members',
@@ -77,6 +84,7 @@ export const expenses = pgTable(
     categoryId: uuid('category_id'),
     payerId: uuid('payer_id').notNull(),
     amountMinor: bigint('amount_minor', { mode: 'number' }).notNull(),
+    currency: text('currency').notNull(),
     comment: text('comment'),
     spentOn: date('spent_on').notNull(),
     tgMessageId: bigint('tg_message_id', { mode: 'number' }),

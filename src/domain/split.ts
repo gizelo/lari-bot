@@ -1,9 +1,9 @@
 export type Share = { memberId: string; shareMinor: number };
 
 /**
- * Деление поровну на N участников. Остаток тетри раздаётся по +1 детерминированно:
+ * Деление поровну на N участников. Остаток минорных единиц раздаётся по +1 детерминированно:
  * сначала плательщику, затем остальным в порядке передачи (по created_at участника).
- * Для двоих с нечётной суммой плательщик платит на 1 тетри больше.
+ * Для двоих с нечётной суммой плательщик платит на 1 минорную единицу больше.
  */
 export function splitEqually(amountMinor: number, memberIds: string[], payerId: string): Share[] {
   if (memberIds.length === 0) throw new Error('splitEqually: member list is empty');

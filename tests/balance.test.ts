@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { computeNets, simplifyDebts, type BalanceEntry } from '../src/domain/balance.js';
+import {
+  computeNets,
+  simplifyDebts,
+  transfersByCurrency,
+  type BalanceEntry,
+} from '../src/domain/balance.js';
 import { splitEqually } from '../src/domain/split.js';
 
 function expense(payerId: string, amountMinor: number, participants: string[]): BalanceEntry {
@@ -105,5 +110,18 @@ describe('computeNets + simplifyDebts', () => {
     const nets = computeNets(entries);
     const total = [...nets.values()].reduce((acc, n) => acc + n, 0);
     expect(total).toBe(0);
+  });
+});
+
+describe('transfersByCurrency', () => {
+  it('keeps debts in different currencies separate', () => {
+    const entries = [
+      { ...expense('a', 10000, ['a', 'b']), currency: 'GEL' },
+      { ...expense('b', 4000, ['a', 'b']), currency: 'USD' },
+    ];
+    expect(transfersByCurrency(entries)).toEqual([
+      { fromId: 'b', toId: 'a', amountMinor: 5000, currency: 'GEL' },
+      { fromId: 'a', toId: 'b', amountMinor: 2000, currency: 'USD' },
+    ]);
   });
 });

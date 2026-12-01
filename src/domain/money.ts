@@ -1,4 +1,4 @@
-// Store money as integer minor units only (1 ₾ = 100 tetri).
+// Store money as integer minor units only (1.00 = 100).
 // Parse from strings because intermediate floating-point multiplication can lose precision.
 
 const AMOUNT_RE = /^(\d+)(?:[.,](\d{1,2}))?$/;
@@ -18,8 +18,4 @@ export function formatMinor(minor: number): string {
   const whole = Math.floor(abs / 100);
   const frac = String(abs % 100).padStart(2, '0');
   return `${sign}${whole}.${frac}`;
-}
-
-export function formatMoney(minor: number, symbol = '₾'): string {
-  return `${formatMinor(minor)} ${symbol}`;
 }

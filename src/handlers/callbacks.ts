@@ -9,59 +9,55 @@ import {
   softDeleteExpense,
 } from '../services/expenses.js';
 import { getCategory } from '../services/categories.js';
-import { getOrCreateHousehold } from '../services/households.js';
 import { deactivateMember, ensureMember } from '../services/members.js';
 import {
   categoryPickerKeyboard,
   datePickerKeyboard,
+  householdTz,
   refreshExpenseReply,
   updatePinnedBalance,
 } from '../services/render.js';
-import { displayName } from './expense.js';
-import { renderMembersPanel } from './membership.js';
+import { displayName, householdOf } from './context.js';
+import { renderMembersPanel } from './onboarding.js';
 
 export const callbacksComposer = new Composer();
 
-async function household(ctx: Context) {
-  return getOrCreateHousehold(ctx.chat!.id, ctx.chat!.title ?? 'Группа');
-}
-
 async function refreshAfterMutation(ctx: Context, expenseId: string): Promise<void> {
-  const hh = await household(ctx);
+  const hh = await householdOf(ctx);
   const row = await getExpenseRow(hh.id, expenseId);
-  if (row) await refreshExpenseReply(ctx.api, hh.tgChatId, row);
+  if (row) await refreshExpenseReply(ctx.api, hh, row);
   await updatePinnedBalance(ctx.api, hh);
 }
 
 async function refreshMembersPanel(ctx: Context): Promise<void> {
-  const hh = await household(ctx);
-  const { text, keyboard } = await renderMembersPanel(hh);
+  const hh = await householdOf(ctx);
+  const { text, keyboard } = await renderMembersPanel(ctx.api, hh);
   await ctx.editMessageText(text, { parse_mode: 'HTML', reply_markup: keyboard }).catch(() => {});
 }
 
 callbacksComposer.callbackQuery('j', async (ctx) => {
-  const hh = await household(ctx);
+  const hh = await householdOf(ctx);
   await ensureMember(hh.id, ctx.from.id, displayName(ctx.from));
   await ctx.answerCallbackQuery({ text: 'Ты участвуешь в дележе ✅' });
   await refreshMembersPanel(ctx);
 });
 
 callbacksComposer.callbackQuery('lv', async (ctx) => {
-  const hh = await household(ctx);
+  const hh = await householdOf(ctx);
   await deactivateMember(hh.id, ctx.from.id);
   await ctx.answerCallbackQuery({ text: 'Новые расходы на тебя не делятся. Долги остались.' });
   await refreshMembersPanel(ctx);
 });
 
 callbacksComposer.callbackQuery(/^d:(.+)$/, async (ctx) => {
-  const hh = await household(ctx);
+  const hh = await householdOf(ctx);
   await softDeleteExpense(hh.id, ctx.match[1]!);
   await ctx.answerCallbackQuery({ text: 'Удалено' });
   await refreshAfterMutation(ctx, ctx.match[1]!);
 });
 
 callbacksComposer.callbackQuery(/^(?:r|ok):(.+)$/, async (ctx) => {
-  const hh = await household(ctx);
+  const hh = await householdOf(ctx);
   await restoreExpense(hh.id, ctx.match[1]!);
   await ctx.answerCallbackQuery({ text: 'Записано ✅' });
   await refreshAfterMutation(ctx, ctx.match[1]!);
@@ -69,7 +65,7 @@ callbacksComposer.callbackQuery(/^(?:r|ok):(.+)$/, async (ctx) => {
 
 // Cancelling a large amount leaves the pending record excluded from the balance.
 callbacksComposer.callbackQuery(/^x:(.+)$/, async (ctx) => {
-  const hh = await household(ctx);
+  const hh = await householdOf(ctx);
   await softDeleteExpense(hh.id, ctx.match[1]!);
   await ctx.answerCallbackQuery({ text: 'Отменено' });
   await ctx.editMessageText('Запись отменена.').catch(() => {});
@@ -77,7 +73,7 @@ callbacksComposer.callbackQuery(/^x:(.+)$/, async (ctx) => {
 
 callbacksComposer.callbackQuery(/^c:(.+)$/, async (ctx) => {
   await ctx.answerCallbackQuery();
-  const hh = await household(ctx);
+  const hh = await householdOf(ctx);
   const kb = await categoryPickerKeyboard(hh.id, ctx.match[1]!);
   await ctx.editMessageReplyMarkup({ reply_markup: kb }).catch(() => {});
 });
@@ -89,8 +85,9 @@ callbacksComposer.callbackQuery(/^cb:(.+)$/, async (ctx) => {
 
 callbacksComposer.callbackQuery(/^dp:(.+)$/, async (ctx) => {
   await ctx.answerCallbackQuery();
+  const hh = await householdOf(ctx);
   await ctx
-    .editMessageReplyMarkup({ reply_markup: datePickerKeyboard(ctx.match[1]!) })
+    .editMessageReplyMarkup({ reply_markup: datePickerKeyboard(householdTz(hh), ctx.match[1]!) })
     .catch(() => {});
 });
 
@@ -106,7 +103,7 @@ callbacksComposer.callbackQuery(/^dd:(\d{4}-\d{2}-\d{2})$/, async (ctx) => {
     await ctx.answerCallbackQuery({ text: 'Сообщение недоступно' });
     return;
   }
-  const hh = await household(ctx);
+  const hh = await householdOf(ctx);
   const expense = await findByReplyMessageId(hh.id, messageId);
   if (!expense) {
     await ctx.answerCallbackQuery({ text: 'Запись не найдена' });
@@ -124,7 +121,7 @@ callbacksComposer.callbackQuery(/^cs:(.+)$/, async (ctx) => {
     await ctx.answerCallbackQuery({ text: 'Сообщение недоступно' });
     return;
   }
-  const hh = await household(ctx);
+  const hh = await householdOf(ctx);
   const expense = await findByReplyMessageId(hh.id, messageId);
   if (!expense) {
     await ctx.answerCallbackQuery({ text: 'Запись не найдена' });

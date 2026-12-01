@@ -14,7 +14,7 @@ export type ParsedExpense = {
   /** The token matched multiple categories; save without one and show category buttons. */
   ambiguousCategory: boolean;
   comment: string | null;
-  /** Amounts above 100,000 ₾ require confirmation before affecting the balance. */
+  /** Amounts above 100,000 require confirmation before affecting the balance. */
   needsConfirmation: boolean;
 };
 
@@ -56,6 +56,25 @@ function parseLeadingDate(token: string, restHasAmount: boolean, today: string):
 
 type CategoryMatch = { categoryId: string | null; ambiguous: boolean; tokenIndex: number };
 
+function commonPrefixLength(a: string, b: string): number {
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  return i;
+}
+
+/**
+ * How strongly a token matches a variant, or 0. Covers abbreviations («прод»), extensions of
+ * roots of four or more letters («кофейня»), and Russian inflections that differ only in the
+ * last two letters («аптеку», «продуктов»).
+ */
+function fuzzyScore(token: string, variant: string): number {
+  if (token.length < 3) return 0;
+  if (variant.startsWith(token)) return token.length;
+  if (variant.length >= 4 && token.startsWith(variant)) return variant.length;
+  const common = commonPrefixLength(token, variant);
+  return common >= 4 && common >= Math.max(token.length, variant.length) - 2 ? common : 0;
+}
+
 function matchCategory(tokens: string[], categories: ParserCategory[]): CategoryMatch | null {
   const catVariants = categories.map((c) => ({
     id: c.id,
@@ -70,15 +89,20 @@ function matchCategory(tokens: string[], categories: ParserCategory[]): Category
     if (exact.length === 1) return { categoryId: exact[0]!.id, ambiguous: false, tokenIndex: i };
     if (exact.length > 1) return { categoryId: null, ambiguous: true, tokenIndex: i };
 
-    if (token.length >= 3) {
-      const prefix = catVariants.filter((c) =>
-        c.variants.some((v) => v.startsWith(token) || (v.length >= 3 && token.startsWith(v))),
-      );
-      if (prefix.length === 1) {
-        return { categoryId: prefix[0]!.id, ambiguous: false, tokenIndex: i };
+    let best = 0;
+    let bestIds: string[] = [];
+    for (const c of catVariants) {
+      const score = Math.max(0, ...c.variants.map((v) => fuzzyScore(token, v)));
+      if (score === 0 || score < best) continue;
+      if (score > best) {
+        best = score;
+        bestIds = [c.id];
+      } else {
+        bestIds.push(c.id);
       }
-      if (prefix.length > 1) return { categoryId: null, ambiguous: true, tokenIndex: i };
     }
+    if (bestIds.length === 1) return { categoryId: bestIds[0]!, ambiguous: false, tokenIndex: i };
+    if (bestIds.length > 1) return { categoryId: null, ambiguous: true, tokenIndex: i };
   }
   return null;
 }

@@ -3,8 +3,7 @@ import { InlineKeyboard } from 'grammy';
 import { config } from '../config.js';
 import type { Household } from '../db/schema.js';
 import { shiftDays, todayIn } from '../domain/dates.js';
-import type { Transfer } from '../domain/balance.js';
-import { computeNets, simplifyDebts } from '../domain/balance.js';
+import { transfersByCurrency, type CurrencyTransfer } from '../domain/balance.js';
 import {
   renderExpenseReply,
   renderPinned,
@@ -16,19 +15,24 @@ import { setPinnedMessage } from './households.js';
 import { listAllMembers, memberNames } from './members.js';
 import { loadBalanceEntries, type ExpenseRow } from './expenses.js';
 
-export type BalanceView = { transfers: Transfer[]; names: MemberNames };
+export type BalanceView = { transfers: CurrencyTransfer[]; names: MemberNames };
 
 export async function balanceView(householdId: string): Promise<BalanceView> {
   const [entries, all] = await Promise.all([
     loadBalanceEntries(householdId),
     listAllMembers(householdId),
   ]);
-  return { transfers: simplifyDebts(computeNets(entries)), names: memberNames(all) };
+  return { transfers: transfersByCurrency(entries), names: memberNames(all) };
+}
+
+export function householdTz(household: Household): string {
+  return household.timezone ?? config().TZ;
 }
 
 export function toExpenseView(row: ExpenseRow): ExpenseView {
   return {
     amountMinor: row.amountMinor,
+    currency: row.currency,
     kind: row.kind,
     comment: row.comment,
     spentOn: row.spentOn,
@@ -55,8 +59,8 @@ export async function categoryPickerKeyboard(
 }
 
 /** Shows the last eight days and encodes the selected date as ISO in the callback. */
-export function datePickerKeyboard(expenseIdForBack: string): InlineKeyboard {
-  const today = todayIn(config().TZ);
+export function datePickerKeyboard(timeZone: string, expenseIdForBack: string): InlineKeyboard {
+  const today = todayIn(timeZone);
   const kb = new InlineKeyboard();
   for (let i = 0; i < 8; i++) {
     const iso = shiftDays(today, -i);
@@ -82,30 +86,28 @@ export async function expenseKeyboard(row: ExpenseRow): Promise<InlineKeyboard> 
 }
 
 export async function renderExpenseMessage(
+  household: Household,
   row: ExpenseRow,
 ): Promise<{ text: string; keyboard: InlineKeyboard }> {
   const { transfers, names } = await balanceView(row.householdId);
-  const cfg = config();
   const text = renderExpenseReply(
     toExpenseView(row),
     names,
-    transfers,
-    cfg.CURRENCY_SYMBOL,
-    todayIn(cfg.TZ),
+    household.kind === 'personal' ? null : transfers,
+    todayIn(householdTz(household)),
   );
   return { text, keyboard: await expenseKeyboard(row) };
 }
 
-/** Refreshes the bot reply attached to an expense after a mutation. */
 export async function refreshExpenseReply(
   api: Api,
-  tgChatId: number,
+  household: Household,
   row: ExpenseRow,
 ): Promise<void> {
   if (!row.tgReplyMessageId) return;
-  const { text, keyboard } = await renderExpenseMessage(row);
+  const { text, keyboard } = await renderExpenseMessage(household, row);
   try {
-    await api.editMessageText(tgChatId, row.tgReplyMessageId, text, {
+    await api.editMessageText(household.tgChatId, row.tgReplyMessageId, text, {
       parse_mode: 'HTML',
       reply_markup: keyboard,
     });
@@ -114,12 +116,11 @@ export async function refreshExpenseReply(
   }
 }
 
-/** Maintains one pinned message with the current balance. */
+/** Maintains one pinned message with the current balance in group chats. */
 export async function updatePinnedBalance(api: Api, household: Household): Promise<void> {
+  if (household.kind === 'personal') return;
   const { transfers, names } = await balanceView(household.id);
-  const cfg = config();
-  const text = renderPinned(transfers, names, cfg.CURRENCY_SYMBOL, cfg.TZ);
-
+  const text = renderPinned(transfers, names, householdTz(household));
   if (household.pinnedMessageId) {
     try {
       await api.editMessageText(household.tgChatId, household.pinnedMessageId, text, {

@@ -52,3 +52,18 @@ export function simplifyDebts(nets: Map<string, number>): Transfer[] {
   }
   return transfers;
 }
+
+export type CurrencyTransfer = Transfer & { currency: string };
+
+/** Debts in different currencies are never netted against each other. */
+export function transfersByCurrency(
+  entries: (BalanceEntry & { currency: string })[],
+): CurrencyTransfer[] {
+  const groups = new Map<string, BalanceEntry[]>();
+  for (const e of entries) groups.set(e.currency, [...(groups.get(e.currency) ?? []), e]);
+  return [...groups.keys()]
+    .sort()
+    .flatMap((currency) =>
+      simplifyDebts(computeNets(groups.get(currency)!)).map((t) => ({ ...t, currency })),
+    );
+}

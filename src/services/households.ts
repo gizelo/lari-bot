@@ -1,22 +1,26 @@
 import { eq } from 'drizzle-orm';
 import { db } from '../db/client.js';
-import { households, type Household } from '../db/schema.js';
-import { categories } from '../db/schema.js';
-import { DEFAULT_CATEGORIES, seedDefaultCategories } from './categories.js';
+import { categories, households, type Household } from '../db/schema.js';
+import { DEFAULT_CATEGORIES } from '../domain/default-categories.js';
 
-export async function getOrCreateHousehold(tgChatId: number, title: string): Promise<Household> {
+export type HouseholdKind = Household['kind'];
+
+export async function getOrCreateHousehold(
+  tgChatId: number,
+  kind: HouseholdKind,
+  title: string,
+): Promise<{ household: Household; created: boolean }> {
   const [existing] = await db().select().from(households).where(eq(households.tgChatId, tgChatId));
   if (existing) {
-    await seedDefaultCategories(existing.id);
     if (existing.title !== title) {
       await db().update(households).set({ title }).where(eq(households.id, existing.id));
     }
-    return { ...existing, title };
+    return { household: { ...existing, title }, created: false };
   }
   const created = await db().transaction(async (tx) => {
     const [row] = await tx
       .insert(households)
-      .values({ tgChatId, title })
+      .values({ tgChatId, kind, title })
       .onConflictDoNothing()
       .returning();
     if (!row) return undefined;
@@ -32,14 +36,23 @@ export async function getOrCreateHousehold(tgChatId: number, title: string): Pro
       .onConflictDoNothing();
     return row;
   });
-  if (created) {
-    return created;
-  }
+  if (created) return { household: created, created: true };
   // A concurrent invocation may have inserted the household first.
   const [row] = await db().select().from(households).where(eq(households.tgChatId, tgChatId));
   if (!row) throw new Error('Household creation race could not be resolved');
-  await seedDefaultCategories(row.id);
-  return row;
+  return { household: row, created: false };
+}
+
+export async function setHouseholdCurrency(
+  householdId: string,
+  currency: string,
+  timezone: string,
+): Promise<void> {
+  await db().update(households).set({ currency, timezone }).where(eq(households.id, householdId));
+}
+
+export async function setHouseholdTimezone(householdId: string, timezone: string): Promise<void> {
+  await db().update(households).set({ timezone }).where(eq(households.id, householdId));
 }
 
 export async function setPinnedMessage(householdId: string, messageId: number): Promise<void> {
@@ -54,11 +67,6 @@ export async function migrateChatId(oldChatId: number, newChatId: number): Promi
     .update(households)
     .set({ tgChatId: newChatId })
     .where(eq(households.tgChatId, oldChatId));
-}
-
-export async function getHouseholdById(id: string): Promise<Household | undefined> {
-  const [row] = await db().select().from(households).where(eq(households.id, id));
-  return row;
 }
 
 export async function listHouseholds(): Promise<Household[]> {

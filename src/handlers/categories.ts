@@ -9,13 +9,9 @@ import {
   setCategoryArchived,
   setCategoryEmoji,
 } from '../services/categories.js';
-import { getOrCreateHousehold } from '../services/households.js';
+import { householdOf } from './context.js';
 
 export const categoriesComposer = new Composer();
-
-async function household(ctx: Context) {
-  return getOrCreateHousehold(ctx.chat!.id, ctx.chat!.title ?? 'Группа');
-}
 
 async function categoriesPanel(
   householdId: string,
@@ -25,12 +21,12 @@ async function categoriesPanel(
   const archived = cats.filter((c) => c.isArchived);
   const line = (c: (typeof cats)[number]) => `${c.emoji ? `${c.emoji} ` : ''}${esc(c.name)}`;
   const text = [
-    '🏷 <b>Категории этой группы</b>',
+    '🏷 <b>Категории</b>',
     '',
     active.map(line).join(' · ') || 'нет активных',
     ...(archived.length > 0 ? ['', `📦 В архиве: ${archived.map(line).join(' · ')}`] : []),
     '',
-    'Переименование меняет отображение во всей истории группы. Для другой статьи расходов заводите новую категорию, а старую отправляйте в архив.',
+    'Переименование меняет отображение во всей истории. Для другой статьи расходов заводите новую категорию, а старую отправляйте в архив.',
   ].join('\n');
   return {
     text,
@@ -39,7 +35,7 @@ async function categoriesPanel(
 }
 
 async function showCategoriesPanel(ctx: Context, edit: boolean): Promise<void> {
-  const hh = await household(ctx);
+  const hh = await householdOf(ctx);
   const { text, keyboard } = await categoriesPanel(hh.id);
   if (edit) {
     await ctx.editMessageText(text, { parse_mode: 'HTML', reply_markup: keyboard }).catch(() => {});
@@ -63,7 +59,7 @@ categoriesComposer.callbackQuery('ca:add', async (ctx) => {
 
 categoriesComposer.callbackQuery('ca:edit', async (ctx) => {
   await ctx.answerCallbackQuery();
-  const hh = await household(ctx);
+  const hh = await householdOf(ctx);
   const cats = await listAllCategories(hh.id);
   const kb = new InlineKeyboard();
   for (const c of cats) {
@@ -102,12 +98,12 @@ async function categoryDetail(ctx: Context, householdId: string, id: string): Pr
 
 categoriesComposer.callbackQuery(/^ca:e:(.+)$/, async (ctx) => {
   await ctx.answerCallbackQuery();
-  const hh = await household(ctx);
+  const hh = await householdOf(ctx);
   await categoryDetail(ctx, hh.id, ctx.match[1]!);
 });
 
 categoriesComposer.callbackQuery(/^ca:rn:(.+)$/, async (ctx) => {
-  const hh = await household(ctx);
+  const hh = await householdOf(ctx);
   const cat = await getCategory(hh.id, ctx.match[1]!);
   await ctx.answerCallbackQuery();
   if (!cat) return;
@@ -115,7 +111,7 @@ categoriesComposer.callbackQuery(/^ca:rn:(.+)$/, async (ctx) => {
 });
 
 categoriesComposer.callbackQuery(/^ca:al:(.+)$/, async (ctx) => {
-  const hh = await household(ctx);
+  const hh = await householdOf(ctx);
   const cat = await getCategory(hh.id, ctx.match[1]!);
   await ctx.answerCallbackQuery();
   if (!cat) return;
@@ -127,7 +123,7 @@ categoriesComposer.callbackQuery(/^ca:al:(.+)$/, async (ctx) => {
 });
 
 categoriesComposer.callbackQuery(/^ca:em:(.+)$/, async (ctx) => {
-  const hh = await household(ctx);
+  const hh = await householdOf(ctx);
   const cat = await getCategory(hh.id, ctx.match[1]!);
   await ctx.answerCallbackQuery();
   if (!cat) return;
@@ -135,7 +131,7 @@ categoriesComposer.callbackQuery(/^ca:em:(.+)$/, async (ctx) => {
 });
 
 categoriesComposer.callbackQuery(/^ca:ar:(.+)$/, async (ctx) => {
-  const hh = await household(ctx);
+  const hh = await householdOf(ctx);
   const cat = await getCategory(hh.id, ctx.match[1]!);
   if (!cat) {
     await ctx.answerCallbackQuery();
@@ -156,7 +152,7 @@ categoriesComposer.on('message:text', async (ctx, next) => {
   const input: string = ctx.message.text.trim();
 
   if (code === 'add') {
-    const hh = await household(ctx);
+    const hh = await householdOf(ctx);
     const created = await createCategory(hh.id, input);
     await ctx.reply(
       created ? `Категория «${created.name}» добавлена ✅` : 'Такая категория уже есть.',
@@ -167,7 +163,7 @@ categoriesComposer.on('message:text', async (ctx, next) => {
   const [action, id] = code.split(':');
   if (action !== 'rn' && action !== 'al' && action !== 'em') return next();
 
-  const hh = await household(ctx);
+  const hh = await householdOf(ctx);
   const cat = await getCategory(hh.id, id!);
   if (!cat) {
     await ctx.reply('Категория не найдена.');

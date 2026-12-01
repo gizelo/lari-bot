@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(pnpm check)",
+      "Bash(pnpm test*)",
+      "Bash(pnpm typecheck)",
+      "Bash(pnpm lint*)",
+      "Bash(pnpm format*)",
+      "Bash(pnpm db:generate*)",
+      "Bash(npx vercel logs*)",
+      "Bash(npx vercel ls*)",
+      "Bash(npx vercel inspect*)"
+    ],
+    "deny": ["Read(./.env)", "Read(./.backups/**)"]
+  }
+}

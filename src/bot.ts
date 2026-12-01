@@ -6,7 +6,8 @@ import { commandsComposer } from './handlers/commands.js';
 import { editComposer } from './handlers/edit.js';
 import { expenseComposer } from './handlers/expense.js';
 import { membershipComposer } from './handlers/membership.js';
-import { privateComposer } from './handlers/private.js';
+import { reportsComposer } from './handlers/reports.js';
+import { setupComposer } from './handlers/setup.js';
 
 let cached: Bot | undefined;
 
@@ -18,17 +19,15 @@ export function createBot(): Bot {
     console.error('Update handling failed', err.error);
   });
 
-  // Private chats provide help only; all data and settings belong to groups.
-  bot.chatType('private').use(privateComposer);
-
-  // Each group gets an independent household with its own expenses, categories, and history.
-  const group = bot.chatType(['group', 'supergroup']);
-  group.use(membershipComposer);
-  group.use(commandsComposer);
-  group.use(categoriesComposer);
-  group.use(callbacksComposer);
-  group.use(editComposer);
-  group.use(expenseComposer);
+  const chats = bot.chatType(['private', 'group', 'supergroup']);
+  chats.chatType(['group', 'supergroup']).use(membershipComposer);
+  chats.use(setupComposer);
+  chats.use(commandsComposer);
+  chats.use(reportsComposer);
+  chats.use(categoriesComposer);
+  chats.use(callbacksComposer);
+  chats.use(editComposer);
+  chats.use(expenseComposer);
 
   cached = bot;
   return bot;

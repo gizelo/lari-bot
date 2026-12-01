@@ -1,69 +1,58 @@
-import { Composer, InlineKeyboard, type Api } from 'grammy';
-import { esc } from '../domain/formatting.js';
-import type { Household } from '../db/schema.js';
-import { getOrCreateHousehold, migrateChatId } from '../services/households.js';
-import { deactivateMember, listActiveMembers } from '../services/members.js';
-import { updatePinnedBalance } from '../services/render.js';
-
-export async function renderMembersPanel(
-  household: Household,
-): Promise<{ text: string; keyboard: InlineKeyboard }> {
-  const active = await listActiveMembers(household.id);
-  const list =
-    active.length > 0
-      ? active.map((m) => esc(m.displayName)).join(', ')
-      : 'пока никого — нажмите кнопку';
-  return {
-    text: `👥 <b>Участники дележа:</b> ${list}\n\nРасходы делятся поровну между участниками. Нажми «Я участвую», чтобы войти в дележ.`,
-    keyboard: new InlineKeyboard().text('✅ Я участвую', 'j').text('🚪 Я больше не участвую', 'lv'),
-  };
-}
-
-export async function sendMembersPanel(api: Api, household: Household): Promise<void> {
-  const { text, keyboard } = await renderMembersPanel(household);
-  await api.sendMessage(household.tgChatId, text, { parse_mode: 'HTML', reply_markup: keyboard });
-}
-
-const WELCOME = `Привет! Я Lari — считаю совместные расходы и делю их поровну.
-
-Внести расход — просто сообщение: <code>67 кафе</code>, <code>113 продукты карфур</code>, <code>вчера 20 такси</code>. Я отвечу балансом — кто кому сколько должен.
-
-Команды: /balance, /month, /last, /settle, /categories, /help.
-
-Дай мне права админа, чтобы я закрепил сообщение с балансом.`;
-
-export async function welcomeChat(api: Api, household: Household): Promise<void> {
-  await api.sendMessage(household.tgChatId, WELCOME, { parse_mode: 'HTML' });
-  await sendMembersPanel(api, household);
-  await updatePinnedBalance(api, household);
-}
+import { Composer } from 'grammy';
+import { migrateChatId } from '../services/households.js';
+import { deactivateMember, ensureMember, registerIfNew } from '../services/members.js';
+import { displayName, resolveHousehold } from './context.js';
+import { registerVisibleMembers, sendMembersPanel, sendWelcome } from './onboarding.js';
 
 export const membershipComposer = new Composer();
+
+// Telegram may announce a new group both as group_chat_created and as my_chat_member.
+const DUPLICATE_WELCOME_WINDOW_MS = 60_000;
 
 membershipComposer.on('my_chat_member', async (ctx) => {
   const { old_chat_member: oldM, new_chat_member: newM } = ctx.myChatMember;
   const wasOut = oldM.status === 'left' || oldM.status === 'kicked';
   const isIn = newM.status === 'member' || newM.status === 'administrator';
   if (!wasOut || !isIn) return;
-  const household = await getOrCreateHousehold(ctx.chat.id, ctx.chat.title ?? 'Группа');
-  await welcomeChat(ctx.api, household);
+  const { household, created } = await resolveHousehold(ctx);
+  if (!created && Date.now() - household.createdAt.getTime() < DUPLICATE_WELCOME_WINDOW_MS) return;
+  await registerVisibleMembers(ctx.api, household, ctx.from);
+  await sendWelcome(ctx.api, household);
+});
+
+membershipComposer.on('message:group_chat_created', async (ctx) => {
+  const { household, created } = await resolveHousehold(ctx);
+  if (!created) return;
+  await registerVisibleMembers(ctx.api, household, ctx.from);
+  await sendWelcome(ctx.api, household);
 });
 
 membershipComposer.on('message:new_chat_members', async (ctx) => {
-  const humans = ctx.message.new_chat_members.filter((user: { is_bot: boolean }) => !user.is_bot);
+  const humans = ctx.message.new_chat_members.filter((user) => !user.is_bot);
   if (humans.length === 0) return;
-  const household = await getOrCreateHousehold(ctx.chat.id, ctx.chat.title ?? 'Группа');
-  await sendMembersPanel(ctx.api, household);
+  const { household } = await resolveHousehold(ctx);
+  for (const user of humans) await ensureMember(household.id, user.id, displayName(user));
+  if (household.currency) await sendMembersPanel(ctx.api, household);
 });
 
 membershipComposer.on('message:left_chat_member', async (ctx) => {
   const user = ctx.message.left_chat_member;
   if (user.is_bot) return;
-  const household = await getOrCreateHousehold(ctx.chat.id, ctx.chat.title ?? 'Группа');
+  const { household } = await resolveHousehold(ctx);
   await deactivateMember(household.id, user.id);
 });
 
 // Telegram changes chat_id when upgrading a group, so move the household to the new ID.
 membershipComposer.on('message:migrate_to_chat_id', async (ctx) => {
   await migrateChatId(ctx.chat.id, ctx.message.migrate_to_chat_id);
+});
+
+// Anyone who writes in the group joins the split; this is how the bot discovers members.
+membershipComposer.on('message', async (ctx, next) => {
+  const m = ctx.message;
+  if (ctx.from && !ctx.from.is_bot && !m.migrate_to_chat_id && !m.migrate_from_chat_id) {
+    const { household } = await resolveHousehold(ctx);
+    await registerIfNew(household.id, ctx.from.id, displayName(ctx.from));
+  }
+  return next();
 });

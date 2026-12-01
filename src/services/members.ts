@@ -33,7 +33,6 @@ export async function ensureMember(
   return row!;
 }
 
-/** Updates an existing member's name without creating a new member. */
 export async function touchDisplayName(
   householdId: string,
   tgUserId: number,
@@ -75,4 +74,21 @@ export async function listAllMembers(householdId: string): Promise<Member[]> {
 
 export function memberNames(all: Member[]): Map<string, string> {
   return new Map(all.map((m) => [m.id, m.displayName]));
+}
+
+/**
+ * Registers someone the bot sees in a group for the first time. Unlike ensureMember it never
+ * re-activates a member who opted out of splitting.
+ */
+export async function registerIfNew(
+  householdId: string,
+  tgUserId: number,
+  displayName: string,
+): Promise<void> {
+  const inserted = await db()
+    .insert(members)
+    .values({ householdId, tgUserId, displayName })
+    .onConflictDoNothing()
+    .returning({ id: members.id });
+  if (inserted.length === 0) await touchDisplayName(householdId, tgUserId, displayName);
 }

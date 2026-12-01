@@ -2,30 +2,6 @@ import { and, asc, eq, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { categories, type Category } from '../db/schema.js';
 
-export const DEFAULT_CATEGORIES = [
-  {
-    name: 'Продукты',
-    aliases: ['продукты', 'еда', 'магазин', 'супермаркет', 'магаз'],
-    emoji: '🛒',
-  },
-  {
-    name: 'Кафе/рестораны',
-    aliases: ['кафе', 'ресторан', 'рестик', 'кофе', 'бар', 'доставка'],
-    emoji: '🍽',
-  },
-  { name: 'Транспорт', aliases: ['транспорт', 'такси', 'метро', 'бензин', 'автобус'], emoji: '🚕' },
-  { name: 'Развлечения', aliases: ['развлечения', 'кино', 'досуг', 'концерт'], emoji: '🎬' },
-  { name: 'Дом/быт', aliases: ['дом', 'быт', 'хозтовары', 'химия', 'ремонт'], emoji: '🏠' },
-  { name: 'Прочее', aliases: ['прочее', 'другое', 'разное'], emoji: '📦' },
-];
-
-export async function seedDefaultCategories(householdId: string): Promise<void> {
-  await db()
-    .insert(categories)
-    .values(DEFAULT_CATEGORIES.map((c, position) => ({ ...c, householdId, position })))
-    .onConflictDoNothing();
-}
-
 export async function listActiveCategories(householdId: string): Promise<Category[]> {
   return db()
     .select()

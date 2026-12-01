@@ -1,7 +1,7 @@
 {
   "name": "lari-bot",
   "version": "1.0.0",
-  "description": "Telegram bot for tracking shared expenses in GEL",
+  "description": "Telegram bot for personal and shared expense tracking",
   "type": "module",
   "private": true,
   "scripts": {

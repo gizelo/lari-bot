@@ -5,6 +5,7 @@ const envSchema = z.object({
   // Required only by the webhook and validated at the relevant entrypoints.
   TELEGRAM_WEBHOOK_SECRET: z.string().min(32).optional(),
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required (pooled PostgreSQL connection)'),
+  // Fallback for chats whose currency does not imply a timezone.
   // Vercel may inject TZ=':UTC', which Intl does not accept, so normalize and validate it.
   TZ: z
     .string()
@@ -18,8 +19,6 @@ const envSchema = z.object({
         return 'Asia/Tbilisi';
       }
     }),
-  DEFAULT_CURRENCY: z.string().default('GEL'),
-  CURRENCY_SYMBOL: z.string().default('₾'),
 });
 
 const secretSchema = z.string().min(32);
